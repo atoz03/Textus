@@ -118,7 +118,8 @@ func ListModels(ctx context.Context, client *http.Client, baseURL string, key *s
 }
 
 // AnthropicAuth is how a request to Anthropic is signed: an API key, or a
-// Claude sign-in's token (aicompat's, which the agent signs with too).
+// Claude sign-in's token, never both (aicompat's, which the agent signs
+// with too).
 type AnthropicAuth = aicompat.AnthropicAuth
 
 // anthropicAPI is Anthropic's API root; tests point it elsewhere.

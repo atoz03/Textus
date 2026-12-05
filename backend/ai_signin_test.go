@@ -145,7 +145,7 @@ func TestASignInGoesBeforeAKeyAndItsFailureIsSaid(t *testing.T) {
 		t.Fatal(p, err)
 	}
 	a.saveSignIn(claudeSignIn, aicompat.SignIn{Access: "ctok", Refresh: "r", Expires: aicompat.NowMS() + 3_600_000})
-	if p, _, err := creds.AgentProvider("anthropic", "", aicompat.Auto, nil, nil); err != nil || p.Endpoint.Anthropic.OAuthToken != "ctok" || p.Endpoint.Anthropic.APIKey != "" {
+	if p, _, err := creds.AgentProvider("anthropic", "", aicompat.Auto, nil, nil); err != nil || p.Endpoint.Anthropic != aicompat.SignInAuth("ctok") {
 		t.Fatal(p, err)
 	}
 	// Signed in, but its refresh failed: not quietly the key instead.

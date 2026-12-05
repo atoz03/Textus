@@ -50,6 +50,15 @@ func (r Route) key() string {
 	return *r.Key
 }
 
+// AnthropicAuth is how a Claude request is signed: the sign-in when the
+// route has one, which goes instead of a key.
+func (r Route) AnthropicAuth() AnthropicAuth {
+	if r.SignIn != nil {
+		return aicompat.SignInAuth(r.SignIn.Access)
+	}
+	return aicompat.APIKeyAuth(r.key())
+}
+
 // Complete sends instructions and userText as one request and answers the
 // model's text.
 func Complete(ctx context.Context, client *http.Client, r Route, instructions, userText string) (string, error) {
@@ -167,10 +176,7 @@ func completeAnthropic(ctx context.Context, client *http.Client, r Route, instru
 	if model == "" {
 		model = AnthropicCompletionModel
 	}
-	auth := AnthropicAuth{APIKey: r.key()}
-	if r.SignIn != nil {
-		auth = AnthropicAuth{OAuthToken: r.SignIn.Access}
-	}
+	auth := r.AnthropicAuth()
 	body := map[string]any{
 		"model": model,
 		// Room for the longest single-call output; short ones never near it.

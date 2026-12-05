@@ -129,10 +129,7 @@ func (c Credentials) AgentProvider(provider, model string, thinking aicompat.Thi
 		}
 		switch {
 		case entry.Dialect == "anthropic-messages":
-			auth := aicompat.AnthropicAuth{APIKey: r.key()}
-			if r.SignIn != nil {
-				auth = aicompat.AnthropicAuth{OAuthToken: r.SignIn.Access}
-			}
+			auth := r.AnthropicAuth()
 			endpoint = aicompat.Endpoint{Kind: aicompat.AnthropicEndpoint, Anthropic: auth}
 			model = cmp.Or(model, AnthropicCompletionModel)
 		case r.SignIn != nil:

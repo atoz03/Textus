@@ -18,10 +18,20 @@ import (
 // elsewhere.
 var AnthropicMessagesURL = "https://api.anthropic.com/v1/messages"
 
+// A Claude sign-in's token is issued to Claude Code, and the API takes it
+// only from a request that looks like Claude Code: this identity, the beta
+// flags, the browser flag and the version the CLI sends. Anthropic can
+// withdraw the beta or start reading the version, and a sign-in then fails
+// with a 400 that says little. The risk is the user's: subscription
+// credentials used from another app are not what Anthropic sells.
 const (
-	// claudeCodeIdentity opens the system prompt of a request made with a
-	// Claude sign-in: its tokens are taken only from Claude Code.
-	claudeCodeIdentity = "You are Claude Code, Anthropic's official CLI for Claude."
+	claudeCodeIdentity  = "You are Claude Code, Anthropic's official CLI for Claude."
+	claudeCodeBeta      = "claude-code-20250219,oauth-2025-04-20"
+	claudeCodeUserAgent = "claude-cli/1.0.0"
+	claudeCodeApp       = "cli"
+)
+
+const (
 	// anthropicAgentMaxTokens is room for a rewritten section inside one
 	// propose_edit call; Deep thinking spends from the same limit, so it
 	// gets twice the room.
@@ -34,32 +44,44 @@ const (
 )
 
 // AnthropicAuth is how a request to Anthropic is signed: an API key, or a
-// Claude sign-in's token. A sign-in is taken only with Claude Code's
-// identity (its headers, and the system prompt's first block); an API key
-// must not claim it.
+// Claude sign-in's token, never both (APIKeyAuth and SignInAuth are the
+// only ways to make one, as the enum this port flattened was). A sign-in
+// is taken only with Claude Code's identity (its headers, and the system
+// prompt's first block); an API key must not claim it.
 type AnthropicAuth struct {
-	APIKey, OAuthToken string
+	apiKey, oauthToken string
 }
+
+// APIKeyAuth signs with the user's own API key.
+func APIKeyAuth(key string) AnthropicAuth { return AnthropicAuth{apiKey: key} }
+
+// SignInAuth signs with a Claude sign-in's access token.
+func SignInAuth(token string) AnthropicAuth { return AnthropicAuth{oauthToken: token} }
+
+// signIn is a Claude sign-in rather than an API key.
+func (a AnthropicAuth) signIn() bool { return a.oauthToken != "" }
 
 // Sign puts the auth and API version on req.
 func (a AnthropicAuth) Sign(req *http.Request) {
 	req.Header.Set("anthropic-version", "2023-06-01")
-	if a.OAuthToken != "" {
-		req.Header.Set("Authorization", "Bearer "+a.OAuthToken)
-		req.Header.Set("anthropic-beta", "claude-code-20250219,oauth-2025-04-20")
+	if a.signIn() {
+		req.Header.Set("Authorization", "Bearer "+a.oauthToken)
+		req.Header.Set("anthropic-beta", claudeCodeBeta)
+		// The CLI's own requests carry it; from here it only says "not a
+		// browser", one difference from the CLI fewer.
 		req.Header.Set("anthropic-dangerous-direct-browser-access", "true")
-		req.Header.Set("User-Agent", "claude-cli/1.0.0")
-		req.Header.Set("x-app", "cli")
+		req.Header.Set("User-Agent", claudeCodeUserAgent)
+		req.Header.Set("x-app", claudeCodeApp)
 		return
 	}
-	req.Header.Set("x-api-key", a.APIKey)
+	req.Header.Set("x-api-key", a.apiKey)
 }
 
 // AnthropicSystem is a request's system blocks for instructions, the last
 // a cache breakpoint: they come first, unchanged from request to request.
 func AnthropicSystem(auth AnthropicAuth, instructions string) []any {
 	var blocks []any
-	if auth.OAuthToken != "" {
+	if auth.signIn() {
 		blocks = append(blocks, map[string]any{"type": "text", "text": claudeCodeIdentity})
 	}
 	return append(blocks, map[string]any{"type": "text", "text": instructions, "cache_control": ephemeral()})

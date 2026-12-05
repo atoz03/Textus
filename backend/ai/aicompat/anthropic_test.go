@@ -2,6 +2,7 @@ package aicompat
 
 import (
 	"fmt"
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
@@ -76,7 +77,7 @@ func breakpoints(body map[string]any) []string {
 }
 
 func claudeBody(history ...AgentTurn) map[string]any {
-	return anthropicBody(AnthropicAuth{APIKey: "k"}, "rules", history, nil, false, Thinking{}, "m")
+	return anthropicBody(APIKeyAuth("k"), "rules", history, nil, false, Thinking{}, "m")
 }
 
 func TestTheRequestMarksTheSystemPromptAndTheHistoryForCaching(t *testing.T) {
@@ -101,9 +102,45 @@ func TestTheRequestMarksTheSystemPromptAndTheHistoryForCaching(t *testing.T) {
 	}
 	// A sign-in's identity block comes first; the marker stays on the last
 	// block, so it still covers the whole system prompt.
-	oauth := anthropicBody(AnthropicAuth{OAuthToken: "t"}, "rules", []AgentTurn{user("q")}, nil, false, Thinking{}, "m")
-	if got := breakpoints(oauth); !slices.Equal(got, []string{"system/1"}) || strAt(list(oauth["system"])[0], "text") != claudeCodeIdentity {
-		t.Errorf("oauth: %v", got)
+	oauth := anthropicBody(SignInAuth("t"), "rules", []AgentTurn{user("q")}, nil, false, Thinking{}, "m")
+	if got := breakpoints(oauth); !slices.Equal(got, []string{"system/1"}) {
+		t.Fatalf("oauth breakpoints: %v", got)
+	}
+	const wantIdentity = "You are Claude Code, Anthropic's official CLI for Claude."
+	if got := strAt(list(oauth["system"])[0], "text"); got != wantIdentity {
+		t.Errorf("oauth identity: %q, want %q", got, wantIdentity)
+	}
+}
+
+func TestASignInSignsAsClaudeCodeAndAnAPIKeyDoesNot(t *testing.T) {
+	const browser = "anthropic-dangerous-direct-browser-access"
+	signer := func(auth AnthropicAuth) *http.Request {
+		req, _ := http.NewRequest(http.MethodPost, "https://example.invalid", nil)
+		auth.Sign(req)
+		return req
+	}
+	signIn := signer(SignInAuth("t"))
+	for header, want := range map[string]string{
+		"Authorization":  "Bearer t",
+		"anthropic-beta": claudeCodeBeta,
+		browser:          "true",
+		"User-Agent":     claudeCodeUserAgent,
+		"x-app":          claudeCodeApp,
+	} {
+		if got := signIn.Header.Get(header); got != want {
+			t.Errorf("%s: %q, want %q", header, got, want)
+		}
+	}
+	// An API key claims none of the sign-in's identity, the browser flag
+	// included.
+	key := signer(APIKeyAuth("k"))
+	if key.Header.Get("x-api-key") != "k" {
+		t.Errorf("x-api-key: %q", key.Header.Get("x-api-key"))
+	}
+	for _, header := range []string{"Authorization", "anthropic-beta", browser, "User-Agent", "x-app"} {
+		if got := key.Header.Get(header); got != "" {
+			t.Errorf("an API key claims %s: %q", header, got)
+		}
 	}
 }
 

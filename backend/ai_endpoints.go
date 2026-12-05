@@ -112,10 +112,7 @@ func (a *App) agentModels(c *Call, provider string) ([]string, error) {
 		if err != nil {
 			return nil, err
 		}
-		auth := ai.AnthropicAuth{APIKey: deref(r.Key)}
-		if r.SignIn != nil {
-			auth = ai.AnthropicAuth{OAuthToken: r.SignIn.Access}
-		}
+		auth := r.AnthropicAuth()
 		return ai.ListAnthropicModels(c.ctx, client, auth)
 	// A ChatGPT sign-in's token can't list models: only the API key can.
 	case entry.Dialect == "openai-responses":

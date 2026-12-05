@@ -143,7 +143,7 @@ func TestClaudeIsSignedAndAPausedTurnIsContinued(t *testing.T) {
 	)
 	s, seen := server(t, [2]string{"200", paused}, [2]string{"200", finished})
 	pointAt(t, &AnthropicMessagesURL, s.URL+"/v1/messages")
-	p := AgentProvider{ID: "anthropic", Model: "claude-sonnet-5-5", Endpoint: Endpoint{Kind: AnthropicEndpoint, Anthropic: AnthropicAuth{APIKey: "sk-ant"}}, Thinking: Auto, NativeSearch: &NativeSearch{Kind: AnthropicSearch}, Client: s.Client()}
+	p := AgentProvider{ID: "anthropic", Model: "claude-sonnet-5-5", Endpoint: Endpoint{Kind: AnthropicEndpoint, Anthropic: APIKeyAuth("sk-ant")}, Thinking: Auto, NativeSearch: &NativeSearch{Kind: AnthropicSearch}, Client: s.Client()}
 	step, usage, err := p.Step(context.Background(), "rules", []AgentTurn{user("q")}, nil, Ignore)
 	if err != nil {
 		t.Fatal(err)

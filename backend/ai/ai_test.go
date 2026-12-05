@@ -9,6 +9,8 @@ import (
 	"regexp"
 	"slices"
 	"testing"
+
+	"textus/backend/ai/aicompat"
 )
 
 func TestEveryProviderWritesAPaperAFewCallsAtOnce(t *testing.T) {
@@ -144,7 +146,7 @@ func TestAnthropicsModelsAreListedPageByPage(t *testing.T) {
 	defer server.Close()
 	anthropicAPI = server.URL
 	defer func() { anthropicAPI = "https://api.anthropic.com" }()
-	got, err := ListAnthropicModels(context.Background(), server.Client(), AnthropicAuth{APIKey: "sk-ant"})
+	got, err := ListAnthropicModels(context.Background(), server.Client(), aicompat.APIKeyAuth("sk-ant"))
 	if err != nil || pages != 2 || !slices.Equal(got, []string{"claude-b", "claude-a"}) {
 		t.Error(got, err, pages)
 	}

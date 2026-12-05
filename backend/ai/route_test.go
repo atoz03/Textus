@@ -85,7 +85,11 @@ func TestAnAgentRequestRunsOnTheAgentDefaultUnlessAModelIsAsked(t *testing.T) {
 		p, ok, err := creds.AgentProvider(c.provider, c.model, aicompat.Deep, nil, nil)
 		key := p.Endpoint.APIKey
 		if c.kind == aicompat.AnthropicEndpoint {
-			key = p.Endpoint.Anthropic.APIKey
+			// An Anthropic route carries its key in the auth, not beside it.
+			key = c.key
+			if p.Endpoint.Anthropic != aicompat.APIKeyAuth(c.key) {
+				t.Errorf("%s %q: signed with %+v", c.provider, c.model, p.Endpoint.Anthropic)
+			}
 		}
 		if err != nil || !ok || p.Endpoint.Kind != c.kind || p.Model != c.wantModel || key != c.key || p.Thinking != aicompat.Deep {
 			t.Errorf("%s %q: %+v %v", c.provider, c.model, p, err)
