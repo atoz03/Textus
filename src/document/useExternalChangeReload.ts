@@ -1,4 +1,4 @@
-import { windowLayout } from "../engine/layout/store";
+import { windowLayout, windowTabs } from "../engine/layout/store";
 import { panesOf } from "../engine/layout/tree";
 import { useEffect } from "react";
 import { thisWindow } from "../platform/this-window";
@@ -72,6 +72,48 @@ export function takeDiskText(
   sendAppEvent(FILE_RELOADED_EVENT, tab.path);
 }
 
+/**
+ * Tabs among `tabs` (those in `only`, if given) whose file changed on disk
+ * take its text, unless edited. The editors' unreported edits are pulled in
+ * (`liveTabs`) only for a file that changed: reporting one costs a moment
+ * in a long block, and the shown documents are looked at every moment.
+ */
+async function checkDiskTimes(
+  tabs: readonly DocTab[],
+  only: Set<string> | undefined,
+  liveTabs: () => DocTab[],
+  updateTab: (id: string, patch: Partial<DocTab>) => void,
+): Promise<void> {
+  for (const tab of tabs) {
+    if (!tab.path || (only && !only.has(tab.id))) continue;
+    const mtime = await statMtime(tab.path);
+    // Deleted or unreadable: keep the buffer as-is; Save asks before recreating.
+    if (mtime === null) continue;
+    if (tab.diskMtime === null) {
+      updateTab(tab.id, { diskMtime: mtime });
+      continue;
+    }
+    if (mtime === tab.diskMtime) continue;
+    const now = liveTabs().find((tb) => tb.id === tab.id);
+    if (!now || tabIsDirty(now)) continue; // dirty: defer to the save-time prompt
+    const content = await readDocText(tab.path).catch(() => null);
+    if (content === null) continue;
+    // Re-check the live tab: the user may have typed during the read.
+    const live = liveTabs().find((tb) => tb.id === tab.id);
+    if (!live || tabIsDirty(live)) continue;
+    // Touched but unchanged (iCloud re-stamps files): a remount would
+    // only throw away the open AI conversation.
+    if (
+      content === live.savedContent ||
+      content === fileTextFor(tab.path, live.savedContent)
+    ) {
+      updateTab(tab.id, { diskMtime: mtime });
+      continue;
+    }
+    takeDiskText(live, content, mtime, liveTabs, updateTab);
+  }
+}
+
 export function useExternalChangeReload(
   liveTabs: () => DocTab[],
   updateTab: (id: string, patch: Partial<DocTab>) => void,
@@ -85,35 +127,12 @@ export function useExternalChangeReload(
         return;
       }
       checking = true;
-      void (async () => {
-        for (const tab of liveTabs()) {
-          if (!tab.path || (only && !only.has(tab.id))) continue;
-          const mtime = await statMtime(tab.path);
-          // Deleted or unreadable: keep the buffer as-is; Save asks before recreating.
-          if (mtime === null) continue;
-          if (tab.diskMtime === null) {
-            updateTab(tab.id, { diskMtime: mtime });
-            continue;
-          }
-          if (mtime === tab.diskMtime) continue;
-          if (tabIsDirty(tab)) continue; // dirty: defer to the save-time prompt
-          const content = await readDocText(tab.path).catch(() => null);
-          if (content === null) continue;
-          // Re-check the live tab: the user may have typed during the read.
-          const live = liveTabs().find((tb) => tb.id === tab.id);
-          if (!live || tabIsDirty(live)) continue;
-          // Touched but unchanged (iCloud re-stamps files): a remount would
-          // only throw away the open AI conversation.
-          if (
-            content === live.savedContent ||
-            content === fileTextFor(tab.path, live.savedContent)
-          ) {
-            updateTab(tab.id, { diskMtime: mtime });
-            continue;
-          }
-          takeDiskText(live, content, mtime, liveTabs, updateTab);
-        }
-      })().finally(() => {
+      void checkDiskTimes(
+        windowTabs<DocTab>(),
+        only,
+        liveTabs,
+        updateTab,
+      ).finally(() => {
         checking = false;
         if (again) {
           again = false;
@@ -131,7 +150,7 @@ export function useExternalChangeReload(
       // Windows tools may write "c:\\" for the "C:\\" a tab holds.
       const key = (p: string) =>
         slashed(p).replace(/^[a-z]:/, (d) => d.toUpperCase());
-      const there = liveTabs().filter(
+      const there = windowTabs<DocTab>().filter(
         (tab) =>
           tab.path &&
           (key(tab.path) === key(at) || isInside(key(tab.path), key(at))),

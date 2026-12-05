@@ -1,7 +1,12 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from "vitest";
 import type { Editor } from "@milkdown/kit/core";
-import { editorViewCtx, parserCtx, serializerCtx } from "@milkdown/kit/core";
+import {
+  editorViewCtx,
+  parserCtx,
+  remarkCtx,
+  serializerCtx,
+} from "@milkdown/kit/core";
 import type { Node as ProseNode } from "@milkdown/kit/prose/model";
 import type { EditorView } from "@milkdown/kit/prose/view";
 import { createTestEditor } from "../editor-test-kit";
@@ -478,4 +483,51 @@ describe("saving a long document", () => {
       );
     });
   }, 60_000);
+});
+
+describe("saving after a keystroke in a long block", () => {
+  it("serializes the block once and reads each join with it once", async () => {
+    // Past the length whose escapes are checked, so only the joins read.
+    const words = "word ".repeat(4100).trim();
+    const markdown = `Before.\n\n${words}\n\nAfter.\n`;
+    const editor = await createTestEditor(markdown);
+    editors.push(editor);
+    editor.action((ctx) => {
+      const view = ctx.get(editorViewCtx);
+      const source = readSourceBlocks(ctx, markdown, view.state.doc)!;
+      typeInto(1, " x")(view);
+      // The first save serializes the file's block too, to compare.
+      writePreservingSource(ctx, source, view.state.doc);
+      typeInto(1, " y")(view);
+      let serialized = 0;
+      let read = 0;
+      const serialize = ctx.get(serializerCtx);
+      ctx.set(serializerCtx, (doc) => {
+        serialized++;
+        return serialize(doc);
+      });
+      const remark = ctx.get(remarkCtx);
+      ctx.set(
+        remarkCtx,
+        new Proxy(remark, {
+          get(target, key) {
+            const value = Reflect.get(target, key) as unknown;
+            if (typeof value !== "function") return value;
+            return (...args: unknown[]) => {
+              if (key === "parse") read++;
+              return (value as (...a: unknown[]) => unknown).apply(
+                target,
+                args,
+              );
+            };
+          },
+        }),
+      );
+      expect(writePreservingSource(ctx, source, view.state.doc)).toBe(
+        `Before.\n\n${words} x y\n\nAfter.\n`,
+      );
+      expect(serialized).toBe(1);
+      expect(read).toBe(2);
+    });
+  });
 });

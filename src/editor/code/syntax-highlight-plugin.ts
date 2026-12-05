@@ -36,12 +36,17 @@ function addedTokens(node: ProseNode, pos: number, language: string) {
   );
 }
 
+/** A block longer than this stays plain. Each keystroke in one colours it
+ *  all again, and its tens of thousands of tokens made WebKit take most of
+ *  a second to place the caret after each: a 60 KB one froze typing. */
+export const MAX_COLOURED_CHARS = 20_000;
+
 // A fence without a language, or in one neither refractor nor a plugin
 // knows (mermaid, a typo, an exotic one), stays plain: passed through,
 // refractor throws. Textus's own languages win over a plugin's.
 function tokens(node: ProseNode, pos: number): Decoration[] {
   const language = node.attrs.language as string | null;
-  if (!language) return [];
+  if (!language || node.content.size > MAX_COLOURED_CHARS) return [];
   if (!refractor.registered(language)) return addedTokens(node, pos, language);
   return highlight({
     content: node.textContent,

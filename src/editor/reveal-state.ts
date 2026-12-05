@@ -8,8 +8,8 @@ import type { EditorView } from "@milkdown/kit/prose/view";
 import { Decoration, DecorationSet } from "@milkdown/kit/prose/view";
 import {
   changedRanges,
-  drawnFor,
   redrawBlocks,
+  redrawIn,
   touchedBlocks,
 } from "./changed-ranges";
 import { cursorTouches } from "./marks/enclosure-runs";
@@ -43,8 +43,10 @@ export interface Reveal {
   config?: () => unknown;
 }
 
-// The touched ranges are never drawn; one spec marks them all.
+// The touched ranges are never drawn; one spec marks them all, and one
+// widget maker, so a range recorded again is the same decoration.
 const TOUCHED = { revealTouched: true };
+const touchedWidget = () => document.createElement("span");
 
 function recorder(selection: { from: number; to: number }) {
   const ranges: Decoration[] = [];
@@ -52,11 +54,7 @@ function recorder(selection: { from: number; to: number }) {
     ranges.push(
       from < to
         ? Decoration.inline(from, to, {}, TOUCHED)
-        : Decoration.widget(
-            from,
-            () => document.createElement("span"),
-            TOUCHED,
-          ),
+        : Decoration.widget(from, touchedWidget, TOUCHED),
     );
     return cursorTouches(selection, from, to);
   };
@@ -75,7 +73,8 @@ export function revealAll(
   before?.(touches, decorations);
   state.doc.descendants((node, pos) => {
     if (!reveal.match(node)) return true;
-    decorations.push(...reveal.decorate(node, pos, touches));
+    for (const deco of reveal.decorate(node, pos, touches))
+      decorations.push(deco);
     return false;
   });
   return {
@@ -140,13 +139,9 @@ export function redrawReveal(
     reveal.match,
     (n, p) => reveal.decorate(n, p, touches),
   );
-  const stale: Decoration[] = [];
-  for (const [from, to] of blocks)
-    for (const range of mapped.touched.find(from, to))
-      if (drawnFor(range, from, to)) stale.push(range);
   return {
     set,
-    touched: mapped.touched.remove(stale).add(state.doc, ranges),
+    touched: redrawIn(mapped.touched, state.doc, blocks, ranges),
     config: mapped.config,
   };
 }

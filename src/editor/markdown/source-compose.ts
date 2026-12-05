@@ -1,6 +1,7 @@
 import { serializerCtx } from "@milkdown/kit/core";
 import { type Ctx } from "@milkdown/kit/ctx";
 import type { Node as ProseNode } from "@milkdown/kit/prose/model";
+import { blockMarkdown } from "./block-markdown";
 import { withEscapesAsWritten } from "./escapes-as-written";
 import { inTheFilesHand, withoutNeedlessEscapes } from "./file-style";
 import {
@@ -41,10 +42,14 @@ function writeRun(
   )
     text = known.text;
   else {
+    // One block is what comparing it with the file's just wrote: a long
+    // one isn't serialized twice.
     const end = to < doc.childCount ? offsets[to] : doc.content.size;
-    text = ctx
-      .get(serializerCtx)(doc.cut(offsets[from], end))
-      .replace(/\n+$/, "");
+    text = (
+      to - from === 1
+        ? blockMarkdown(ctx, nodes[0])
+        : ctx.get(serializerCtx)(doc.cut(offsets[from], end))
+    ).replace(/\n+$/, "");
     if (text.length < MAX_ESCAPE_CHECK) {
       const reads = (as: string) => {
         if (!definitions.text)
@@ -255,18 +260,27 @@ export function checkJoins(
     runs.set(p, nodes);
     return nodes;
   };
-  /** The end of piece `p` that meets a join; `edge` is its block there. */
+  /** The end of piece `p` that meets a join; `edge` is its block there,
+   *  `own` the blocks the document has for it. */
   const side = (p: number, end: "first" | "last") => {
     const piece = pieces[p];
     if (piece.kind === "changed") {
       const edge = doc.child(end === "first" ? piece.from : piece.to - 1);
+      const own: ProseNode[] = [];
+      for (let j = piece.from; j < piece.to; j++) own.push(doc.child(j));
       const nodes = () => runNodes(p, piece.from, piece.to);
-      return { text: pieceTexts[p], nodes, unit: null, edge };
+      return { text: pieceTexts[p], own, nodes, unit: null, edge };
     }
     const u = end === "first" ? piece.from : piece.to;
     const { nodes } = units[u];
     const edge = end === "first" ? nodes[0] : nodes[nodes.length - 1];
-    return { text: unitText(source, u), nodes: () => nodes, unit: u, edge };
+    return {
+      text: unitText(source, u),
+      own: nodes,
+      nodes: () => nodes,
+      unit: u,
+      edge,
+    };
   };
   /** Whether a join reads back, from an earlier save when the same text met. */
   const { joins } = source.memo;
@@ -282,10 +296,14 @@ export function checkJoins(
       known.definitions === definitions
     )
       return known.ok;
-    const ok = readsAs(`${left.text}\n\n${right.text}`, [
-      ...left.nodes(),
-      ...right.nodes(),
-    ]);
+    // Read once: as the document has the blocks is the usual answer, and
+    // a long run read again on its own, to learn what else it may read as,
+    // took as long as the join.
+    const read = readBlocks(ctx, `${left.text}\n\n${right.text}${suffix}`);
+    const ok =
+      readsAs(read, [...left.own, ...right.own]) ||
+      ((left.unit === null || right.unit === null) &&
+        readsAs(read, [...left.nodes(), ...right.nodes()]));
     let byRight = joins.get(left.edge);
     if (!byRight) joins.set(left.edge, (byRight = new WeakMap()));
     byRight.set(right.edge, {
@@ -296,13 +314,10 @@ export function checkJoins(
     });
     return ok;
   };
-  const readsAs = (text: string, nodes: readonly ProseNode[]) => {
-    const read = readBlocks(ctx, text + suffix);
-    return (
-      read.length === nodes.length + definitionCount() &&
-      nodes.every((node, k) => sameBlock(ctx, node, read[k]))
-    );
-  };
+  /** Whether blocks `read` from a join are `nodes`, then the definitions. */
+  const readsAs = (read: readonly ProseNode[], nodes: readonly ProseNode[]) =>
+    read.length === nodes.length + definitionCount() &&
+    nodes.every((node, k) => sameBlock(ctx, node, read[k]));
   const failed: number[] = [];
   // A run of empty paragraphs writes nothing; the blocks around it meet.
   const shown = pieces.flatMap((_, p) => (pieceTexts[p] ? [p] : []));
